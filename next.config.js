@@ -74,6 +74,7 @@ const nextConfig = {
     ignoreDuringBuilds: true,
   },
   images: { unoptimized: true },
+  staticPageGenerationTimeout: 120,
   // Aggressive caching for static assets (fonts, JS, CSS) — improves repeat-visit performance
   async headers() {
     return [

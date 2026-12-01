@@ -31,6 +31,7 @@ export interface PageRow {
   meta_keywords: string | null;
   hero_image: string | null;
   is_homepage: boolean;
+  show_on_home?: boolean;
   sort_order: number;
   hide_from_nav?: boolean;
   hide_from_sitemap?: boolean;

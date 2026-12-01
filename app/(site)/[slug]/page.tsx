@@ -1,22 +1,11 @@
 import { notFound } from 'next/navigation';
 import Script from 'next/script';
-import { getPublishedPage, getPublishedPages } from '@/lib/data';
+import { getPublishedPage } from '@/lib/data';
 import { CustomPageRenderer } from '@/components/page/custom-page-renderer';
 import { ExternalScriptsLoader } from '@/components/layout/external-scripts';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
-
-export async function generateStaticParams() {
-  try {
-    const pages = await getPublishedPages();
-    return pages
-      .filter((p) => p.slug && p.slug !== 'home')
-      .map((page) => ({ slug: page.slug }));
-  } catch {
-    return [];
-  }
-}
 
 interface Props {
   params: { slug: string };

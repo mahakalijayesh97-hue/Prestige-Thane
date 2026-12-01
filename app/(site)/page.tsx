@@ -26,6 +26,7 @@ export default async function HomePage() {
     : fallbackHomeContent;
 
   // Other published pages to render as sections below Hero
+  const isCustomHome = Boolean(homePage && homePage.slug !== 'home');
   const otherPublishedPages = pages.filter(
     (p) =>
       !p.is_homepage &&
@@ -33,7 +34,8 @@ export default async function HomePage() {
       !p.slug.includes('modal') &&
       p.slug !== 'early-access' &&
       p.content &&
-      p.content.trim()
+      p.content.trim() &&
+      (isCustomHome ? p.show_on_home === true : p.show_on_home !== false)
   );
 
   return (

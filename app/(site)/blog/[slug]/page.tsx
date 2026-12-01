@@ -1,18 +1,10 @@
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
-import { getPublishedPost, getPublishedPosts } from '@/lib/data';
+import { getPublishedPost } from '@/lib/data';
 import { ArrowLeft } from 'lucide-react';
 
-export const revalidate = 10;
-
-export async function generateStaticParams() {
-  try {
-    const posts = await getPublishedPosts();
-    return posts.filter((p) => p.slug).map((post) => ({ slug: post.slug }));
-  } catch {
-    return [];
-  }
-}
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
 
 interface Props {
   params: { slug: string };

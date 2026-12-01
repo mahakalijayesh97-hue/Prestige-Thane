@@ -129,6 +129,7 @@ export function PageEditor({ pageId }: { pageId?: string }) {
   const [status, setStatus] = useState<'draft' | 'published'>('published');
   const [heroImage, setHeroImage] = useState('');
   const [isHomepage, setIsHomepage] = useState(false);
+  const [showOnHome, setShowOnHome] = useState(false);
   const [sortOrder, setSortOrder] = useState(0);
 
   // Tab 1: Contents Fields (matching user screenshot)
@@ -252,6 +253,7 @@ export function PageEditor({ pageId }: { pageId?: string }) {
           setSitemapPriority(typeof p.sitemap_priority === 'number' ? p.sitemap_priority : 0.8);
           setHeroImage(p.hero_image ?? '');
           setIsHomepage(!!p.is_homepage);
+          setShowOnHome(!!p.show_on_home);
           setSortOrder(p.sort_order ?? 0);
           setLoading(false);
           return;
@@ -282,6 +284,7 @@ export function PageEditor({ pageId }: { pageId?: string }) {
             setMetaKeywords((p.meta_keywords as string) ?? '');
             setHeroImage((p.hero_image as string) ?? '');
             setIsHomepage(!!(p.is_homepage as boolean));
+            setShowOnHome(!!(p.show_on_home as boolean));
             setSortOrder((p.sort_order as number) ?? 0);
           }
           setLoading(false);
@@ -692,6 +695,7 @@ export function PageEditor({ pageId }: { pageId?: string }) {
       content: combinedContent,
       hero_image: heroImage || null,
       is_homepage: isHomepage,
+      show_on_home: showOnHome,
       sort_order: sortOrder,
 
       // Upgraded CMS fields
@@ -1017,7 +1021,45 @@ export function PageEditor({ pageId }: { pageId?: string }) {
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-2 shrink-0 flex-wrap">
+            {!isHomepage && (
+              <Button
+                type="button"
+                variant={showOnHome ? 'default' : 'outline'}
+                size="sm"
+                onClick={() => setShowOnHome(!showOnHome)}
+                className={`h-9 gap-1.5 text-xs font-semibold ${
+                  showOnHome
+                    ? 'bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-600 shadow-xs'
+                    : 'text-muted-foreground hover:text-foreground'
+                }`}
+                title={
+                  showOnHome
+                    ? 'This page section is shown on the Home page (/)'
+                    : 'Off: only visible at its own URL. Click to also show on Home (/)'
+                }
+              >
+                <Eye className="h-3.5 w-3.5" />
+                <span>{showOnHome ? 'Show on Home: ON' : 'Show on Home: OFF'}</span>
+              </Button>
+            )}
+
+            <Button
+              type="button"
+              variant={isHomepage ? 'default' : 'outline'}
+              size="sm"
+              onClick={() => setIsHomepage(!isHomepage)}
+              className={`h-9 gap-1.5 text-xs font-semibold ${
+                isHomepage
+                  ? 'bg-amber-500 hover:bg-amber-600 text-white border-amber-500 shadow-xs'
+                  : 'text-muted-foreground hover:text-foreground'
+              }`}
+              title={isHomepage ? 'This page is set as the Home URL (/)' : 'Set this page as the Home URL (/)'}
+            >
+              <Globe className="h-3.5 w-3.5" />
+              <span>{isHomepage ? 'Home (/)' : 'Set as Home'}</span>
+            </Button>
+
             <select
               value={status}
               onChange={(e) => setStatus(e.target.value as 'draft' | 'published')}

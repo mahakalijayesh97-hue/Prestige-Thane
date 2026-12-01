@@ -20,6 +20,7 @@ export interface IPageDoc extends Document {
   meta_keywords?: string | null;
   hero_image?: string | null;
   is_homepage: boolean;
+  show_on_home?: boolean;
   sort_order: number;
 
   // Upgraded CMS fields
@@ -52,6 +53,7 @@ const PageSchema = new Schema<IPageDoc>(
     meta_keywords: { type: String, default: null },
     hero_image: { type: String, default: null },
     is_homepage: { type: Boolean, default: false },
+    show_on_home: { type: Boolean, default: false },
     sort_order: { type: Number, default: 0 },
 
     // Upgraded CMS fields
