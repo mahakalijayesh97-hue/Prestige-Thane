@@ -40,6 +40,10 @@ import {
   Filter,
   FormInput,
   ChevronDown,
+  Columns3,
+  Table2,
+  Plus,
+  GripVertical,
 } from 'lucide-react';
 
 interface LeadItem {
@@ -77,6 +81,13 @@ export default function AdminContactPage() {
   );
 }
 
+const DEFAULT_KANBAN_STAGES = [
+  { id: 'new', label: 'Lead In' },
+  { id: 'contact_made', label: 'Contact Made' },
+  { id: 'demo_scheduled', label: 'Demo Scheduled' },
+  { id: 'proposal_made', label: 'Proposal Made' },
+];
+
 function ContactPageContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -89,6 +100,86 @@ function ContactPageContent() {
   const [search, setSearch] = useState('');
   const [activeFilter, setActiveFilter] = useState<'all' | 'unread' | 'visits' | 'chat' | 'whatsapp' | 'brochure'>('all');
   const [selectedLead, setSelectedLead] = useState<LeadItem | null>(null);
+  const [viewMode, setViewMode] = useState<'table' | 'kanban'>('table');
+  const [stages, setStages] = useState<Array<{ id: string; label: string }>>(DEFAULT_KANBAN_STAGES);
+  const [draggedLeadId, setDraggedLeadId] = useState<string | null>(null);
+  const [dragOverStageId, setDragOverStageId] = useState<string | null>(null);
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem('cms_lead_kanban_stages');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          setStages(parsed);
+        }
+      }
+    } catch {}
+  }, []);
+
+  const persistStages = (next: Array<{ id: string; label: string }>) => {
+    setStages(next);
+    try {
+      localStorage.setItem('cms_lead_kanban_stages', JSON.stringify(next));
+    } catch {}
+  };
+
+  const addKanbanStage = async () => {
+    const result = await Swal.fire({
+      title: 'Add New Stage',
+      input: 'text',
+      inputPlaceholder: 'e.g. Site Visit Done, Negotiation, Closed Won',
+      showCancelButton: true,
+      confirmButtonText: 'Add Stage',
+      confirmButtonColor: '#16a34a',
+      cancelButtonColor: '#64748b',
+      inputValidator: (val) => {
+        if (!val || !val.trim()) return 'Please enter a stage name';
+        return null;
+      },
+    });
+    if (!result.isConfirmed || !result.value) return;
+    const label = result.value.trim();
+    const baseId = label
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '') || `stage_${Date.now()}`;
+    const uniqueId = stages.some((s) => s.id === baseId) ? `${baseId}_${Date.now()}` : baseId;
+    persistStages([...stages, { id: uniqueId, label }]);
+  };
+
+  const removeKanbanStage = async (stageId: string, stageLabel: string) => {
+    if (stageId === 'new') return;
+    const result = await Swal.fire({
+      title: `Remove "${stageLabel}"?`,
+      text: 'Any messages in this stage will move back to Lead In.',
+      icon: 'warning',
+      showCancelButton: true,
+      confirmButtonText: 'Remove',
+      confirmButtonColor: '#dc2626',
+    });
+    if (!result.isConfirmed) return;
+    const affected = leads.filter((l) => l.status === stageId);
+    for (const lead of affected) {
+      moveLeadToStage(lead.id, 'new');
+    }
+    persistStages(stages.filter((s) => s.id !== stageId));
+  };
+
+  const moveLeadToStage = async (leadId: string, targetStageId: string) => {
+    setLeads((prev) =>
+      prev.map((l) => (l.id === leadId ? { ...l, status: targetStageId } : l))
+    );
+    try {
+      await fetch('/api/leads', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: leadId, status: targetStageId }),
+      });
+    } catch (err) {
+      console.error('Failed to update lead stage:', err);
+    }
+  };
 
   // Sync selectedForm when URL query changes
   useEffect(() => {
@@ -518,7 +609,46 @@ function ContactPageContent() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2.5 shrink-0 self-start sm:self-auto">
+        <div className="flex items-center gap-2.5 shrink-0 self-start sm:self-auto flex-wrap">
+          {/* View Mode Toggle: Table vs Kanban Board */}
+          <div className="inline-flex items-center rounded-xl border border-slate-200 bg-slate-100/80 p-1 shadow-2xs">
+            <button
+              type="button"
+              onClick={() => setViewMode('table')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                viewMode === 'table'
+                  ? 'bg-white text-slate-900 shadow-2xs'
+                  : 'text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              <Table2 className="w-3.5 h-3.5" />
+              <span>Table</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('kanban')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                viewMode === 'kanban'
+                  ? 'bg-white text-blue-600 shadow-2xs'
+                  : 'text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              <Columns3 className="w-3.5 h-3.5" />
+              <span>Kanban</span>
+            </button>
+          </div>
+
+          {viewMode === 'kanban' && (
+            <button
+              type="button"
+              onClick={addKanbanStage}
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs shadow-sm transition cursor-pointer active:scale-95"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Add Stage</span>
+            </button>
+          )}
+
           <button
             onClick={exportCSV}
             className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-xs shadow-2xs transition cursor-pointer active:scale-95"
@@ -803,6 +933,152 @@ function ContactPageContent() {
         <div className="bg-white rounded-2xl border border-slate-200/90 p-16 text-center text-sm text-slate-500 flex flex-col items-center justify-center gap-3 shadow-xs">
           <Loader2 className="h-8 w-8 animate-spin text-blue-600" />
           <span className="font-semibold text-slate-700">Loading customer inquiries...</span>
+        </div>
+      ) : viewMode === 'kanban' ? (
+        /* ─── KANBAN BOARD VIEW ─── */
+        <div className="overflow-x-auto pb-4">
+          <div className="flex gap-4 min-w-max items-start">
+            {stages.map((stage) => {
+              const stageLeads = filteredLeads.filter((l) => {
+                const st = l.status || 'new';
+                const matchesStage = stages.some((s) => s.id === st);
+                return matchesStage ? st === stage.id : stage.id === 'new';
+              });
+              const isDropTarget = dragOverStageId === stage.id;
+
+              return (
+                <div
+                  key={stage.id}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = 'move';
+                    if (dragOverStageId !== stage.id) setDragOverStageId(stage.id);
+                  }}
+                  onDragLeave={() => {
+                    if (dragOverStageId === stage.id) setDragOverStageId(null);
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    const droppedId = draggedLeadId || e.dataTransfer.getData('text/plain');
+                    if (droppedId) {
+                      moveLeadToStage(droppedId, stage.id);
+                    }
+                    setDraggedLeadId(null);
+                    setDragOverStageId(null);
+                  }}
+                  className={`w-72 shrink-0 rounded-2xl border bg-slate-50/90 transition-colors ${
+                    isDropTarget
+                      ? 'border-blue-500 bg-blue-50/40 ring-2 ring-blue-500/20'
+                      : 'border-slate-200/90'
+                  }`}
+                >
+                  {/* Column Header */}
+                  <div className="flex items-center justify-between px-4 py-3 border-b border-slate-200/80 bg-white rounded-t-2xl">
+                    <div>
+                      <h3 className="text-sm font-bold text-slate-900">{stage.label}</h3>
+                      <p className="text-[11px] text-slate-500 font-medium mt-0.5">
+                        {stageLeads.length} {stageLeads.length === 1 ? 'Message' : 'Messages'}
+                      </p>
+                    </div>
+                    {stage.id !== 'new' && (
+                      <button
+                        type="button"
+                        onClick={() => removeKanbanStage(stage.id, stage.label)}
+                        title={`Remove ${stage.label} stage`}
+                        className="p-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Column Cards */}
+                  <div className="p-2.5 space-y-2.5 min-h-[260px] max-h-[65vh] overflow-y-auto">
+                    {stageLeads.length === 0 ? (
+                      <div className="rounded-xl border border-dashed border-slate-200 py-8 text-center text-[11px] text-slate-400">
+                        Drop message here
+                      </div>
+                    ) : (
+                      stageLeads.map((lead) => (
+                        <div
+                          key={lead.id}
+                          draggable
+                          onDragStart={(e) => {
+                            setDraggedLeadId(lead.id);
+                            e.dataTransfer.effectAllowed = 'move';
+                            e.dataTransfer.setData('text/plain', lead.id);
+                          }}
+                          onDragEnd={() => {
+                            setDraggedLeadId(null);
+                            setDragOverStageId(null);
+                          }}
+                          onClick={() => setSelectedLead(lead)}
+                          className={`group rounded-xl border bg-white p-3 shadow-2xs hover:shadow-sm hover:border-blue-300 transition cursor-grab active:cursor-grabbing ${
+                            !lead.is_read ? 'border-amber-300 bg-amber-50/20' : 'border-slate-200/90'
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <GripVertical className="w-3.5 h-3.5 text-slate-300 shrink-0" />
+                              <span className="font-bold text-xs text-slate-900 truncate">
+                                {lead.name || 'Homebuyer'}
+                              </span>
+                            </div>
+                            {!lead.is_read && (
+                              <span className="shrink-0 px-1.5 py-0.5 rounded text-[9px] font-bold uppercase bg-amber-500 text-white">
+                                New
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="mt-1.5 space-y-1 text-[11px] text-slate-500 pl-5">
+                            <div className="flex items-center gap-1.5 truncate">
+                              <Phone className="w-3 h-3 text-slate-400 shrink-0" />
+                              <span className="truncate">{lead.phone}</span>
+                            </div>
+                            <div className="flex items-center gap-1.5 truncate">
+                              <Mail className="w-3 h-3 text-slate-400 shrink-0" />
+                              <span className="truncate">{lead.email}</span>
+                            </div>
+                            <div className="flex items-center justify-between gap-1.5 pt-1">
+                              <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-semibold text-[10px] truncate">
+                                {lead.configuration || 'All Units'}
+                              </span>
+                              <span className="text-[10px] text-slate-400 shrink-0">
+                                {new Date(lead.created_at).toLocaleDateString('en-IN', {
+                                  day: 'numeric',
+                                  month: 'short',
+                                })}
+                              </span>
+                            </div>
+                          </div>
+
+                          {/* Quick Move to Stage Dropdown */}
+                          <div
+                            className="mt-2.5 pt-2 border-t border-slate-100 flex items-center justify-between gap-2 pl-5"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <span className="text-[10px] font-semibold text-slate-400">Move:</span>
+                            <select
+                              value={stage.id}
+                              onChange={(e) => moveLeadToStage(lead.id, e.target.value)}
+                              className="h-6 flex-1 rounded-md border border-slate-200 bg-slate-50 px-1.5 text-[11px] font-semibold text-slate-700 focus:outline-none focus:border-blue-500 cursor-pointer"
+                            >
+                              {stages.map((s) => (
+                                <option key={s.id} value={s.id}>
+                                  {s.label}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         </div>
       ) : filteredLeads.length === 0 ? (
         <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-16 text-center shadow-xs">

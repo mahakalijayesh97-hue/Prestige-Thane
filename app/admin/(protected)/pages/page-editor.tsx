@@ -765,6 +765,7 @@ export function PageEditor({ pageId }: { pageId?: string }) {
 
     setSaving(false);
     setSaveSuccess(true);
+    window.dispatchEvent(new Event('pages-updated'));
     setTimeout(() => setSaveSuccess(false), 2500);
 
     if (!validPageId && resultId) {
@@ -807,6 +808,7 @@ export function PageEditor({ pageId }: { pageId?: string }) {
       }
 
       await logActivity('create', 'page', `Duplicated page: ${title} -> ${data.page?.title || ''}`);
+      window.dispatchEvent(new Event('pages-updated'));
 
       Swal.fire({
         title: 'Page Duplicated!',

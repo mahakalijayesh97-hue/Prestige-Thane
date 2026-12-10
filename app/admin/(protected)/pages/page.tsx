@@ -131,6 +131,7 @@ export default function AdminPagesPage() {
       await supabase.from('pages').delete().eq('id', id);
     }
     await logActivity('delete', 'page', title, id);
+    window.dispatchEvent(new Event('pages-updated'));
     load();
   }
 
@@ -164,6 +165,7 @@ export default function AdminPagesPage() {
       }
 
       await logActivity('create', 'page', `Duplicated page: ${page.title} -> ${data.page?.title || ''}`);
+      window.dispatchEvent(new Event('pages-updated'));
       await load();
 
       Swal.fire({

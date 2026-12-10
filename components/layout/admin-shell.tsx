@@ -38,6 +38,7 @@ import {
   ArrowUp,
   ArrowDown,
   Code2,
+  CopyPlus,
   ExternalLink,
   Send,
   FileQuestion,
@@ -120,6 +121,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   const [draggedPageIndex, setDraggedPageIndex] = useState<number | null>(null);
   const [dragOverPageIndex, setDragOverPageIndex] = useState<number | null>(null);
   const [reorderMode, setReorderMode] = useState(false);
+  const [expandedCopyGroups, setExpandedCopyGroups] = useState<Record<string, boolean>>({});
 
   // Forms submenu state for Messages
   const [formsList, setFormsList] = useState<FormSummary[]>([]);
@@ -172,18 +174,55 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   // Auto-fetch all created pages to populate the submenu and action modal
   useEffect(() => {
     let isMounted = true;
-    fetch('/api/pages', { cache: 'no-store' })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (isMounted && data?.pages) {
-          setPagesList(data.pages);
-        }
-      })
-      .catch(() => {});
+    const fetchPages = () => {
+      fetch('/api/pages', { cache: 'no-store' })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (isMounted && data?.pages) {
+            setPagesList(data.pages);
+          }
+        })
+        .catch(() => {});
+    };
+
+    fetchPages();
+    window.addEventListener('pages-updated', fetchPages);
     return () => {
       isMounted = false;
+      window.removeEventListener('pages-updated', fetchPages);
     };
   }, [pathname]);
+
+  const duplicateSidebarPage = async (page: PageSummary) => {
+    const pageKey = page.id || (page as any)._id || page.slug;
+    if (!pageKey) return;
+    const result = await Swal.fire({
+      title: 'Duplicate Page?',
+      html: `Create a copy of <b class="text-blue-600">"${page.title}"</b>?`,
+      icon: 'question',
+      showCancelButton: true,
+      confirmButtonText: 'Yes, duplicate',
+      cancelButtonText: 'Cancel',
+      confirmButtonColor: '#2563eb',
+      cancelButtonColor: '#64748b',
+    });
+    if (!result.isConfirmed) return;
+    try {
+      const res = await fetch(`/api/pages/${pageKey}/duplicate`, { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to duplicate page');
+      window.dispatchEvent(new Event('pages-updated'));
+      Swal.fire({
+        title: 'Page Duplicated!',
+        html: `Created <b class="text-blue-600">"${data.page.title}"</b>`,
+        icon: 'success',
+        timer: 1800,
+        showConfirmButton: false,
+      });
+    } catch (err: any) {
+      Swal.fire('Duplicate Failed', err?.message || 'Could not duplicate page.', 'error');
+    }
+  };
 
   const savePageOrder = async (newPages: PageSummary[]) => {
     setPagesList(newPages);
@@ -202,13 +241,37 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const isCopyPage = (p: PageSummary) =>
+    Boolean(/-copy(-\d+)?$/i.test(p.slug || '') || /\(Copy\)(\s*\d+)?$/i.test(p.title || ''));
+
+  const nonCopyPages = pagesList.filter((p) => !isCopyPage(p));
+  const copyPages = pagesList.filter((p) => isCopyPage(p));
+
+  const getCopiesForParent = (parent: PageSummary) => {
+    const parentSlug = (parent.slug || '').toLowerCase();
+    const parentTitle = (parent.title || '').trim().toLowerCase();
+    return copyPages.filter((c) => {
+      const baseSlug = (c.slug || '').replace(/-copy(-\d+)?$/i, '').toLowerCase();
+      const baseTitle = (c.title || '').replace(/\s*\(Copy\)(\s*\d+)?$/i, '').trim().toLowerCase();
+      return (parentSlug && baseSlug === parentSlug) || (parentTitle && baseTitle === parentTitle);
+    });
+  };
+
+  const matchedCopyIds = new Set(
+    nonCopyPages.flatMap((p) => getCopiesForParent(p).map((c) => c.id || (c as any)._id || c.slug))
+  );
+  const orphanCopies = copyPages.filter(
+    (c) => !matchedCopyIds.has(c.id || (c as any)._id || c.slug)
+  );
+  const topLevelPages = [...nonCopyPages, ...orphanCopies];
+
   const movePage = (index: number, direction: 'up' | 'down') => {
     const targetIndex = direction === 'up' ? index - 1 : index + 1;
-    if (targetIndex < 0 || targetIndex >= pagesList.length) return;
-    const reordered = [...pagesList];
+    if (targetIndex < 0 || targetIndex >= topLevelPages.length) return;
+    const reordered = [...topLevelPages];
     const [moved] = reordered.splice(index, 1);
     reordered.splice(targetIndex, 0, moved);
-    savePageOrder(reordered);
+    savePageOrder([...reordered, ...copyPages.filter((c) => matchedCopyIds.has(c.id || (c as any)._id || c.slug))]);
   };
 
   const movePageToPosition = (fromIndex: number, toIndex: number) => {
@@ -216,15 +279,15 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
       fromIndex === toIndex ||
       fromIndex < 0 ||
       toIndex < 0 ||
-      fromIndex >= pagesList.length ||
-      toIndex >= pagesList.length
+      fromIndex >= topLevelPages.length ||
+      toIndex >= topLevelPages.length
     ) {
       return;
     }
-    const reordered = [...pagesList];
+    const reordered = [...topLevelPages];
     const [moved] = reordered.splice(fromIndex, 1);
     reordered.splice(toIndex, 0, moved);
-    savePageOrder(reordered);
+    savePageOrder([...reordered, ...copyPages.filter((c) => matchedCopyIds.has(c.id || (c as any)._id || c.slug))]);
   };
 
   const openModalForPage = (pageId?: string) => {
@@ -334,7 +397,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
                         </button>
 
                         {/* Chevron Submenu Toggle */}
-                        {pagesList.length > 0 && (
+                        {topLevelPages.length > 0 && (
                           <button
                             type="button"
                             onClick={(e) => {
@@ -359,11 +422,11 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
                   </div>
 
                   {/* Auto-Created Pages Submenu */}
-                  {!collapsed && pagesSubmenuOpen && pagesList.length > 0 && (
+                  {!collapsed && pagesSubmenuOpen && topLevelPages.length > 0 && (
                     <div className="ml-3.5 pl-2.5 border-l-2 border-slate-200/80 dark:border-slate-800 space-y-1 py-1 my-0.5">
                       {/* Submenu Top Header with Page Count & Sort toggle */}
                       <div className="flex items-center justify-between px-2 py-0.5 text-[10px] text-muted-foreground font-bold tracking-wider uppercase">
-                        <span>{pagesList.length} Pages</span>
+                        <span>{topLevelPages.length} Pages</span>
                         <button
                           type="button"
                           onClick={() => setReorderMode(!reorderMode)}
@@ -379,17 +442,28 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
 
                       {/* Scrollable list for pages */}
                       <div className="max-h-[190px] overflow-y-auto space-y-0.5 pr-0.5 [scrollbar-width:thin]">
-                        {pagesList.map((p, idx) => {
+                        {topLevelPages.map((p, idx) => {
                           const pageKey = p.id || (p as any)._id || p.slug;
                           const isCurrentPage =
                             pathname === `/admin/pages/${pageKey}` ||
                             (p.id && pathname === `/admin/pages/${p.id}`) ||
                             ((p as any)._id && pathname === `/admin/pages/${(p as any)._id}`) ||
                             (p.slug && pathname === `/admin/pages/${p.slug}`);
+                          const childCopies = !isCopyPage(p) ? getCopiesForParent(p) : [];
+                          const hasActiveChild = childCopies.some((c) => {
+                            const cKey = c.id || (c as any)._id || c.slug;
+                            return (
+                              pathname === `/admin/pages/${cKey}` ||
+                              (c.id && pathname === `/admin/pages/${c.id}`) ||
+                              ((c as any)._id && pathname === `/admin/pages/${(c as any)._id}`) ||
+                              (c.slug && pathname === `/admin/pages/${c.slug}`)
+                            );
+                          });
+                          const isCopyGroupOpen = !!expandedCopyGroups[pageKey] || hasActiveChild;
 
                           return (
+                            <div key={pageKey} className="space-y-0.5">
                             <div
-                              key={pageKey}
                               draggable={reorderMode}
                               onDragStart={(e) => {
                                 if (!reorderMode) return;
@@ -482,7 +556,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
                                       e.stopPropagation();
                                       movePage(idx, 'down');
                                     }}
-                                    disabled={idx === pagesList.length - 1}
+                                    disabled={idx === topLevelPages.length - 1}
                                     title="Move Down"
                                     className="grid h-5 w-5 place-items-center rounded hover:bg-background/80 text-muted-foreground hover:text-foreground disabled:opacity-20 transition"
                                   >
@@ -490,20 +564,113 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
                                   </button>
                                 </div>
                               ) : (
-                                /* In Normal mode: clean three dots button on hover */
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.preventDefault();
-                                    e.stopPropagation();
-                                    openModalForPage(pageKey);
-                                  }}
-                                  title={`Actions for ${p.title}`}
-                                  className="opacity-0 group-hover/sub:opacity-100 grid h-5 w-5 place-items-center rounded text-muted-foreground hover:text-foreground hover:bg-background/80 transition shrink-0 ml-1"
-                                >
-                                  <MoreHorizontal className="h-3.5 w-3.5" />
-                                </button>
+                                /* In Normal mode: copy count toggle, duplicate & three dots buttons */
+                                <div className="flex items-center gap-0.5 shrink-0 ml-1">
+                                  {childCopies.length > 0 && (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.preventDefault();
+                                        e.stopPropagation();
+                                        setExpandedCopyGroups((prev) => ({
+                                          ...prev,
+                                          [pageKey]: !isCopyGroupOpen,
+                                        }));
+                                      }}
+                                      title={`${childCopies.length} copied page${childCopies.length > 1 ? 's' : ''}`}
+                                      className="flex items-center gap-0.5 px-1.5 h-5 rounded-full bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300 text-[10px] font-semibold hover:bg-blue-100 transition"
+                                    >
+                                      <span>{childCopies.length}</span>
+                                      <ChevronDown
+                                        className={`h-2.5 w-2.5 transition-transform ${
+                                          isCopyGroupOpen ? 'rotate-0' : '-rotate-90'
+                                        }`}
+                                      />
+                                    </button>
+                                  )}
+                                  <div className="opacity-0 group-hover/sub:opacity-100 flex items-center gap-0.5 transition">
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.preventDefault();
+                                        e.stopPropagation();
+                                        duplicateSidebarPage(p);
+                                      }}
+                                      title={`Duplicate ${p.title}`}
+                                      className="grid h-5 w-5 place-items-center rounded text-muted-foreground hover:text-blue-600 hover:bg-background/80 transition"
+                                    >
+                                      <CopyPlus className="h-3 w-3" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.preventDefault();
+                                        e.stopPropagation();
+                                        openModalForPage(pageKey);
+                                      }}
+                                      title={`Actions for ${p.title}`}
+                                      className="grid h-5 w-5 place-items-center rounded text-muted-foreground hover:text-foreground hover:bg-background/80 transition"
+                                    >
+                                      <MoreHorizontal className="h-3.5 w-3.5" />
+                                    </button>
+                                  </div>
+                                </div>
                               )}
+                            </div>
+
+                            {/* Nested Submenu for Copied Pages */}
+                            {!reorderMode && childCopies.length > 0 && isCopyGroupOpen && (
+                              <div className="ml-3.5 pl-2 border-l border-blue-200/80 dark:border-blue-800/60 space-y-0.5">
+                                {childCopies.map((copy) => {
+                                  const copyKey = copy.id || (copy as any)._id || copy.slug;
+                                  const isCurrentCopy =
+                                    pathname === `/admin/pages/${copyKey}` ||
+                                    (copy.id && pathname === `/admin/pages/${copy.id}`) ||
+                                    ((copy as any)._id && pathname === `/admin/pages/${(copy as any)._id}`) ||
+                                    (copy.slug && pathname === `/admin/pages/${copy.slug}`);
+                                  const copySuffixMatch = copy.title?.match(/\(Copy\)(\s*\d+)?$/i);
+                                  const copyLabel = copySuffixMatch
+                                    ? copySuffixMatch[0].replace(/[()]/g, '')
+                                    : 'Copy';
+
+                                  return (
+                                    <div
+                                      key={copyKey}
+                                      className={`group/copy flex items-center justify-between rounded-md px-2 py-1 text-[11px] font-medium transition-all ${
+                                        isCurrentCopy
+                                          ? 'bg-blue-50 text-blue-700 font-bold dark:bg-blue-950/50 dark:text-blue-300'
+                                          : 'text-slate-500 hover:text-slate-900 hover:bg-slate-100/70 dark:text-slate-400 dark:hover:text-slate-200 dark:hover:bg-slate-800/50'
+                                      }`}
+                                    >
+                                      <Link
+                                        href={`/admin/pages/${copyKey}`}
+                                        prefetch={false}
+                                        className="flex items-center gap-1.5 truncate flex-1 min-w-0"
+                                        title={`${copy.title} (/${copy.slug})`}
+                                      >
+                                        <span className="h-1 w-1 rounded-full bg-blue-400 shrink-0" />
+                                        <span className="truncate">{copyLabel}</span>
+                                        <span className="text-[10px] font-mono text-muted-foreground/70 truncate">
+                                          /{copy.slug}
+                                        </span>
+                                      </Link>
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.preventDefault();
+                                          e.stopPropagation();
+                                          openModalForPage(copyKey);
+                                        }}
+                                        title={`Actions for ${copy.title}`}
+                                        className="opacity-0 group-hover/copy:opacity-100 grid h-4 w-4 place-items-center rounded text-muted-foreground hover:text-foreground transition shrink-0 ml-1"
+                                      >
+                                        <MoreHorizontal className="h-3 w-3" />
+                                      </button>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
                             </div>
                           );
                         })}
